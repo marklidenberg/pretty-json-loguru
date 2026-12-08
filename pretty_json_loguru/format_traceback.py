@@ -1,4 +1,3 @@
-import sys
 import traceback
 from typing import Any
 
@@ -33,20 +32,4 @@ def format_traceback(
         )
     else:
         # Use builtin traceback, because loguru fails with colorize=False if 'module' is present (# todo later: investigate)
-        return traceback.format_exc()
-
-
-def example():
-    try:
-        raise Exception("test")
-    except Exception:
-        print(
-            format_traceback(
-                exception=sys.exc_info(),
-                colorize=False,
-            ),
-        )
-
-
-if __name__ == "__main__":
-    example()
+        return "".join(traceback.format_exception(type_, value, tb))

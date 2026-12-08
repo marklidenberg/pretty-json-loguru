@@ -1,12 +1,8 @@
-import sys
-
 from collections import OrderedDict
 from datetime import datetime
 from typing import Any, Literal, List, Dict, TYPE_CHECKING, cast, Callable
 
-from loguru import logger
-
-from pretty_json_loguru.format_traceback import format_traceback
+from .format_traceback import format_traceback
 
 try:
     import ujson as json  # type: ignore[import-not-found]
@@ -118,6 +114,15 @@ def create_json_formatter(
             "module": record["module"],
             "msg": record["message"],
             "source": record["extra"].get("source", ""),
+            "level": record["level"].name,
+            "function": record["function"],
+            "filename": record["file"].name,
+            "line": record["line"],
+            "process_name": record["process"].name,
+            "process_id": record["process"].id,
+            "thread_name": record["thread"].name,
+            "thread_id": record["thread"].id,
+            "name": record["name"],
         }
 
         if record["exception"] and include_traceback:
@@ -196,11 +201,22 @@ def create_json_formatter(
             )
         )
 
+        # - Without colors: the json as one value, so loguru parses no markup in it
+
+        if not colorize:
+            record["extra"]["_extra_json"] = json.dumps(
+                record_dic,
+                default=str,
+                ensure_ascii=False,
+                indent=2 if indent else None,
+            )
+            output = "{extra[_extra_json]}"
+
         # - Iterate over json and add color tags
 
         extra_index = 0  # Track index for extra variables
 
-        for key, value in record_dic.items():
+        for key, value in record_dic.items() if colorize else []:
             # - Dump to json
 
             value_str = (
@@ -215,126 +231,116 @@ def create_json_formatter(
                 .replace("}", "}}")
             )
 
-            if colorize:
-                # - Init level colors
+            # - Init level colors
 
-                """
-                Original colors from loguru:
-                | Level        | Default Color Tag |               |
-                | ------------ | ----------------- | ------------- |
-                | **TRACE**    | `<cyan><bold>`    |               |
-                | **DEBUG**    | `<blue><bold>`    |               |
-                | **INFO**     | `<bold>`          |               |
-                | **SUCCESS**  | `<green><bold>`   |               |
-                | **WARNING**  | `<yellow><bold>`  |               |
-                | **ERROR**    | `<red><bold>`     |               |
-                | **CRITICAL** | `<RED><bold>`     | ([GitHub][1]) |
+            """
+            Original colors from loguru:
+            | Level        | Default Color Tag |               |
+            | ------------ | ----------------- | ------------- |
+            | **TRACE**    | `<cyan><bold>`    |               |
+            | **DEBUG**    | `<blue><bold>`    |               |
+            | **INFO**     | `<bold>`          |               |
+            | **SUCCESS**  | `<green><bold>`   |               |
+            | **WARNING**  | `<yellow><bold>`  |               |
+            | **ERROR**    | `<red><bold>`     |               |
+            | **CRITICAL** | `<RED><bold>`     | ([GitHub][1]) |
 
-                [1]: https://github.com/Delgan/loguru/blob/master/loguru/_defaults.py "loguru/loguru/_defaults.py at master · Delgan/loguru · GitHub"
-                """
+            [1]: https://github.com/Delgan/loguru/blob/master/loguru/_defaults.py "loguru/loguru/_defaults.py at master · Delgan/loguru · GitHub"
+            """
 
-                level_colors = {
-                    "TRACE": "white",
-                    "DEBUG": "blue",
-                    "INFO": "light-white",
-                    "SUCCESS": "green",
-                    "WARNING": "yellow",
-                    "ERROR": "red",
-                    "CRITICAL": "light-white",
-                }
+            level_colors = {
+                "TRACE": "white",
+                "DEBUG": "blue",
+                "INFO": "light-white",
+                "SUCCESS": "green",
+                "WARNING": "yellow",
+                "ERROR": "red",
+                "CRITICAL": "light-white",
+            }
 
-                # Handle the nested "extra" dictionary specially
-                if key == "extra" and isinstance(value, dict):
-                    # Colorize nested extra keys (magenta/purple) and values (yellow)
-                    for extra_key, extra_value in value.items():
-                        extra_key_str = (
-                            json.dumps(extra_key, default=str, ensure_ascii=False)
-                            .replace("{", "{{")
-                            .replace("}", "}}")
-                        )
-                        extra_value_str = (
-                            json.dumps(extra_value, default=str, ensure_ascii=False)
-                            .replace("{", "{{")
-                            .replace("}", "}}")
-                        )
+            # Handle the nested "extra" dictionary specially
+            if key == "extra" and isinstance(value, dict):
+                # Color the "extra" key itself as magenta, before its value is colored inside
 
-                        colored_extra_key = (
-                            f"<magenta>{{extra[_extra_{extra_index}]}}</magenta>"
-                        )
-                        colored_extra_value = (
-                            f"<yellow>{{extra[_extra_{extra_index + 1}]}}</yellow>"
-                        )
+                colored_key = f'<magenta>"{{extra[_extra_{extra_index}]}}"</magenta>'
+                output = output.replace(
+                    f'"extra": {value_str}',
+                    f"{colored_key}: {value_str}",
+                )
+                record["extra"][f"_extra_{extra_index}"] = key
+                extra_index += 1
 
-                        output = output.replace(
-                            f"{extra_key_str}: {extra_value_str}",
-                            f"{colored_extra_key}: {colored_extra_value}",
-                        )
-
-                        record["extra"][f"_extra_{extra_index}"] = extra_key_str
-                        record["extra"][f"_extra_{extra_index + 1}"] = extra_value_str
-                        extra_index += 2
-
-                    # Color the "extra" key itself as magenta
-                    colored_key = (
-                        f'<magenta>"{{extra[_extra_{extra_index}]}}"</magenta>'
+                # Colorize nested extra keys (magenta/purple) and values (yellow)
+                for extra_key, extra_value in value.items():
+                    extra_key_str = (
+                        json.dumps(extra_key, default=str, ensure_ascii=False)
+                        .replace("{", "{{")
+                        .replace("}", "}}")
                     )
-                    colored_value = f"{{extra[_extra_{extra_index + 1}]}}"
+                    extra_value_str = (
+                        json.dumps(extra_value, default=str, ensure_ascii=False)
+                        .replace("{", "{{")
+                        .replace("}", "}}")
+                    )
+
+                    colored_extra_key = (
+                        f"<magenta>{{extra[_extra_{extra_index}]}}</magenta>"
+                    )
+                    colored_extra_value = (
+                        f"<yellow>{{extra[_extra_{extra_index + 1}]}}</yellow>"
+                    )
 
                     output = output.replace(
-                        f'"extra": {value_str}',
-                        f"{colored_key}: {colored_value}",
+                        f"{extra_key_str}: {extra_value_str}",
+                        f"{colored_extra_key}: {colored_extra_value}",
                     )
 
-                    record["extra"][f"_extra_{extra_index}"] = key
-                    record["extra"][f"_extra_{extra_index + 1}"] = value_str
-                    extra_index += 2
-                else:
-                    # Handle regular keys
-                    color_key = {
-                        "ts": "green",
-                        "module": "cyan",
-                        "msg": level_colors[record["level"].name],
-                    }.get(key, "magenta")
-
-                    color_value = {
-                        "ts": "green",
-                        "module": "cyan",
-                        "msg": level_colors[record["level"].name],
-                    }.get(key, "yellow")
-
-                    # - Add colors to the key and value
-
-                    colored_key = (
-                        f'<{color_key}>"{{extra[_extra_{extra_index}]}}"</{color_key}>'
-                        if color_key
-                        else f'"{{extra[_extra_{extra_index}]}}"'
+                    # Placeholders are not formatted again: their values unescaped
+                    record["extra"][f"_extra_{extra_index}"] = json.dumps(
+                        extra_key, default=str, ensure_ascii=False
                     )
-                    colored_value = (
-                        f"<{color_value}>{{extra[_extra_{extra_index + 1}]}}</{color_value}>"
-                        if color_value
-                        else f"{{extra[_extra_{extra_index + 1}]}}"
-                    )
-
-                    if key == "msg" and record["level"].name == "CRITICAL":
-                        colored_key = f"<RED>{colored_key}</RED>"
-                        colored_value = f"<RED>{colored_value}</RED>"
-
-                    output = output.replace(
-                        f'"{key}": {value_str}',
-                        f"{colored_key}: {colored_value}",
-                    )
-
-                    # - Add the key and value to the record, from where loguru will get them
-
-                    record["extra"][f"_extra_{extra_index}"] = key
                     record["extra"][f"_extra_{extra_index + 1}"] = json.dumps(
-                        value,
-                        ensure_ascii=False,
-                        default=str,
+                        extra_value, default=str, ensure_ascii=False
                     )
                     extra_index += 2
             else:
-                # No colorization, but still need to add to record
+                # Handle regular keys
+                color_key = {
+                    "ts": "green",
+                    "module": "cyan",
+                    "msg": level_colors[record["level"].name],
+                }.get(key, "magenta")
+
+                color_value = {
+                    "ts": "green",
+                    "module": "cyan",
+                    "msg": level_colors[record["level"].name],
+                }.get(key, "yellow")
+
+                # - Add colors to the key and value
+
+                colored_key = (
+                    f'<{color_key}>"{{extra[_extra_{extra_index}]}}"</{color_key}>'
+                    if color_key
+                    else f'"{{extra[_extra_{extra_index}]}}"'
+                )
+                colored_value = (
+                    f"<{color_value}>{{extra[_extra_{extra_index + 1}]}}</{color_value}>"
+                    if color_value
+                    else f"{{extra[_extra_{extra_index + 1}]}}"
+                )
+
+                if key == "msg" and record["level"].name == "CRITICAL":
+                    colored_key = f"<RED>{colored_key}</RED>"
+                    colored_value = f"<RED>{colored_value}</RED>"
+
+                output = output.replace(
+                    f'"{key}": {value_str}',
+                    f"{colored_key}: {colored_value}",
+                )
+
+                # - Add the key and value to the record, from where loguru will get them
+
                 record["extra"][f"_extra_{extra_index}"] = key
                 record["extra"][f"_extra_{extra_index + 1}"] = json.dumps(
                     value,
@@ -349,7 +355,7 @@ def create_json_formatter(
             record["extra"]["_extra_traceback"] = format_traceback(
                 exception=record["exception"],
                 colorize=colorize,
-            )
+            ).rstrip("\n")
             output += "\n{extra[_extra_traceback]}"
 
         # - Add white color to the whole output
@@ -357,35 +363,3 @@ def create_json_formatter(
         return "<white>" + output + "\n" + "</white>"
 
     return _format_as_json_colored
-
-
-def example():
-    logger.remove()
-    logger.add(
-        sys.stdout,
-        format=create_json_formatter(
-            colorize=True,
-            include_traceback=False,
-            print_traceback_below=True,
-        ),
-        level="TRACE",
-    )
-
-    logger.trace("Trace message")
-    logger.debug("Debug message")
-    logger.info("Info message")
-    logger.success("Success message")
-    logger.warning("Warning message")
-    logger.error("Error message")
-    logger.critical("Critical message")
-
-    logger.info("Message with extra", foo="bar")
-
-    try:
-        raise ValueError("This is an exception")
-    except ValueError:
-        logger.exception("Exception caught", foo="bar")
-
-
-if __name__ == "__main__":
-    example()

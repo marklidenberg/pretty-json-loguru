@@ -8,7 +8,7 @@ Pretty Python JSON logs with [loguru](https://github.com/Delgan/loguru).
 pip install pretty-json-loguru
 ```
 
-## Basic usage
+## Usage
 
 ```python
 from loguru import logger

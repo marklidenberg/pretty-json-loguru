@@ -3,7 +3,7 @@ from typing import List, cast
 
 from loguru import logger
 
-from pretty_json_loguru.create_json_formatter import create_json_formatter, LogKey
+from .create_json_formatter import create_json_formatter, LogKey
 
 
 def configure_logger(

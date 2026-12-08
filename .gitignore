@@ -5,16 +5,15 @@
 # - allow subdirectories with a dot
 !**/*.*/
 !*.py
+!*.md
+!*.sh
+!*.yaml
+!*.template
+!*.png
 !.gitignore
 !.python-version
 !pyproject.toml
 !uv.lock
-!*.template
-!.secrets.baseline
-!*.sh
-!*.yaml
-!*.png
-!*.md
 
 # - forbid .venv
 .venv
